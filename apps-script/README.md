@@ -118,6 +118,28 @@ This tool was already documented as not production-grade auth (see
 Notes/limitations below); treat the Sheet itself as the sensitive asset
 and control who has access to it.
 
+## KPI weightage and units of measurement
+
+Each KPI under a KRA now carries its own weightage and a Unit of
+Measurement, alongside the existing Title and Target fields — not just
+the KRA-level weight. When a KRA has any KPIs at all, their weightages
+must sum to 100% (same all-or-nothing rule as KRA weights summing to
+100% for the goal); a KRA with zero KPIs has no such requirement, since
+KPIs stay optional. This is enforced both live in the UI (a per-KRA "KPI
+weightage: X% / 100%" badge next to that KRA's KPIs) and server-side in
+`validateKras_()` (`Domain.gs`), so it can't be bypassed by calling the
+RPC directly.
+
+The UOM dropdown's options are a plain JS array, `UOM_OPTIONS` near the
+top of `Javascript.html` (currently `%`, `Number`, `Days`) — add more by
+editing that one array, no schema change needed. The two new columns
+(`weight`, `uom`) are appended at the end of the **KPIs** sheet's header
+row in `Schema.gs`, matching the same "append, don't insert" pattern used
+elsewhere for this reason: the KPIs tab is pure app output (never
+hand-edited), so this doesn't carry the same live-sheet-corruption risk
+the Employee Details columns do, but the pattern is kept consistent
+anyway.
+
 ## Branding
 
 The Elevate Education logo is embedded directly in `Javascript.html` as a

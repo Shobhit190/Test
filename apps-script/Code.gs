@@ -133,6 +133,8 @@ function saveGoalDraft(userId, goalId, kras) {
           title: str_(kpi.title).trim(),
           target: str_(kpi.target).trim(),
           order: kpiIndex,
+          weight: Math.round(Number(kpi.weight) || 0),
+          uom: str_(kpi.uom).trim(),
         });
       });
   });

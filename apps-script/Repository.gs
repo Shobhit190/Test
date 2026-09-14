@@ -303,7 +303,13 @@ function getFullGoal_(goalId) {
         return a.order - b.order;
       })
       .map(function (kpi) {
-        return { id: kpi.id, title: kpi.title, target: kpi.target };
+        return {
+          id: kpi.id,
+          title: kpi.title,
+          target: kpi.target,
+          weight: Number(kpi.weight) || 0,
+          uom: kpi.uom,
+        };
       });
     return {
       id: k.id,

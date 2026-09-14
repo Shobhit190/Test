@@ -95,7 +95,7 @@ var TABLES = {
   },
   KPIS: {
     name: "KPIs",
-    headers: ["id", "kraId", "title", "target", "order"],
+    headers: ["id", "kraId", "title", "target", "order", "weight", "uom"],
   },
   // No longer written by the goal flow -- competencies were removed from
   // goal-setting entirely (see PROMOTION_RATINGS above for the replacement).
