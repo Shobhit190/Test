@@ -46,6 +46,13 @@
       .replace(/"/g, "&quot;");
   }
 
+  // Progress Tracker achievement values come back as either a real number
+  // or null (never undefined, but this is defensive either way) -- treat
+  // anything else as "nothing entered" rather than rendering NaN/undefined.
+  function isNum_(v) {
+    return typeof v === "number" && isFinite(v);
+  }
+
   function runRpc(fnName) {
     var args = Array.prototype.slice.call(arguments, 1);
     return new Promise(function (resolve, reject) {
@@ -1261,7 +1268,7 @@
   }
 
   function completionBadgeHtml_(pct) {
-    if (pct === null) return '<span class="badge badge-neutral">Not yet updated</span>';
+    if (!isNum_(pct)) return '<span class="badge badge-neutral">Not yet updated</span>';
     var cls = pct >= 100 ? "badge-ok" : pct >= 50 ? "badge-gold" : "badge-bad";
     return '<span class="badge ' + cls + '">' + Math.round(pct) + "% complete</span>";
   }
@@ -1306,13 +1313,13 @@
           html +=
             '<label class="small muted">KRA completion %</label>' +
             '<input type="number" style="width:120px" placeholder="%" value="' +
-            (kra.achievement === null ? "" : kra.achievement) +
+            (isNum_(kra.achievement) ? kra.achievement : "") +
             '" oninput="updateProgressValue(\'' +
             kra.id +
             "',null,this.value)\" />";
         } else {
           html +=
-            '<p class="small">' + (kra.achievement === null ? "Not yet updated" : kra.achievement + "%") + "</p>";
+            '<p class="small">' + (isNum_(kra.achievement) ? kra.achievement + "%" : "Not yet updated") + "</p>";
         }
         html += "</div>";
       } else {
@@ -1326,7 +1333,7 @@
           if (data.canEdit) {
             html +=
               '<input type="number" style="width:100px" placeholder="Actual" value="' +
-              (kpi.achievement === null ? "" : kpi.achievement) +
+              (isNum_(kpi.achievement) ? kpi.achievement : "") +
               '" oninput="updateProgressValue(\'' +
               kra.id +
               "','" +
@@ -1334,7 +1341,7 @@
               '\',this.value)" /><span class="muted small">' +
               esc(kpi.uom || "") +
               "</span>";
-          } else if (kpi.achievement !== null) {
+          } else if (isNum_(kpi.achievement)) {
             html += '<span class="small muted">' + kpi.achievement + " " + esc(kpi.uom || "") + "</span>";
           }
           html += completionBadgeHtml_(kpi.completionPct);

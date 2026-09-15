@@ -379,6 +379,19 @@ function getOrCreateGoal_(userId) {
 }
 
 /**
+ * Coerces any sheet-cell value to a finite number, or null if it isn't
+ * one -- blank, missing, or genuinely non-numeric content (including an
+ * older row's still-blank achievement cell from before this column
+ * existed) all collapse to the same "nothing to compute from" null,
+ * rather than leaking a NaN through to the UI.
+ */
+function numOrNull_(v) {
+  if (v === "" || v === null || v === undefined) return null;
+  var n = Number(v);
+  return isFinite(n) ? n : null;
+}
+
+/**
  * A KPI's completion %, comparing the manager-entered achievement against
  * the Target in the KPI's own unit (e.g. actual 12 against a target of
  * "20" for a "%" KPI -> 60%). Returns null -- not 0 -- when there's
@@ -386,11 +399,9 @@ function getOrCreateGoal_(userId) {
  * Target), so the UI can show "Not yet updated" instead of a misleading 0%.
  */
 function kpiCompletionPct_(kpi) {
-  var target = Number(kpi.target);
-  if (!isFinite(target) || target <= 0) return null;
-  if (kpi.achievement === "" || kpi.achievement === null || kpi.achievement === undefined) return null;
-  var actual = Number(kpi.achievement);
-  if (!isFinite(actual)) return null;
+  var target = numOrNull_(kpi.target);
+  var actual = numOrNull_(kpi.achievement);
+  if (target === null || target <= 0 || actual === null) return null;
   return (actual / target) * 100;
 }
 
@@ -451,16 +462,12 @@ function getProgressTrackerData_(employeeId) {
           target: kpi.target,
           uom: kpi.uom,
           weight: Number(kpi.weight) || 0,
-          achievement:
-            kpi.achievement === "" || kpi.achievement === null || kpi.achievement === undefined
-              ? null
-              : Number(kpi.achievement),
+          achievement: numOrNull_(kpi.achievement),
           completionPct: kpiCompletionPct_(kpi),
         };
       });
 
-    var kraAchievement =
-      k.achievement === "" || k.achievement === null || k.achievement === undefined ? null : Number(k.achievement);
+    var kraAchievement = numOrNull_(k.achievement);
     var completionPct = kpis.length > 0 ? weightedKraCompletionPct_(kpis) : kraAchievement;
 
     return {
