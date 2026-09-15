@@ -72,17 +72,31 @@
   // ---------------------------------------------------------------------
   // Nav shell
   // ---------------------------------------------------------------------
+  // Which nav item corresponds to which state.view(s), so navHtml() can
+  // mark the current screen active instead of every link looking the same.
+  var NAV_VIEWS_FOR = {
+    dashboard: ["dashboard"],
+    goal: ["goal"],
+    promotion: ["promotion"],
+    progress: ["progress-team", "progress-tracker"],
+    approvals: ["approvals", "approval-detail"],
+    report: ["report"],
+  };
+  function navLink_(key, onclick, label) {
+    var active = NAV_VIEWS_FOR[key].indexOf(state.view) !== -1;
+    return '<span class="navlink' + (active ? " active" : "") + '" onclick="' + onclick + '">' + label + "</span>";
+  }
+
   function navHtml() {
     var u = state.user;
-    var links = '<span class="navlink" onclick="goDashboard()">Goal Setting</span>' +
-      '<span class="navlink" onclick="goGoal()">My Goals</span>' +
-      '<span class="navlink" onclick="goPromotion()">My Development</span>' +
-      '<span class="navlink" onclick="goProgressTrackerEntry()">Progress Tracker</span>';
+    var links =
+      navLink_("dashboard", "goDashboard()", "Goal Setting") +
+      navLink_("goal", "goGoal()", "My Goals") +
+      navLink_("promotion", "goPromotion()", "My Development") +
+      navLink_("progress", "goProgressTrackerEntry()", "Progress Tracker");
     if (u.systemRole === "MANAGER" || u.systemRole === "HR_ADMIN") {
-      links += '<span class="navlink" onclick="goApprovals()">Approvals</span>';
-    }
-    if (u.systemRole === "HR_ADMIN") {
-      links += '<span class="navlink" onclick="goReport()">Report</span>';
+      links += navLink_("approvals", "goApprovals()", "Approvals");
+      links += navLink_("report", "goReport()", "Report");
     }
     return (
       '<nav class="topnav">' +
@@ -1131,6 +1145,31 @@
         html += '<button class="btn-return" onclick="decide(\'' + goal.id + '\',\'RETURN\')">Confirm return</button>';
       }
       html += "</div></div>";
+    } else if (goal.status === "APPROVED" && state.user.systemRole === "HR_ADMIN") {
+      html += '<div class="card mt-8"><h3>HR: Return for revision</h3>';
+      html +=
+        '<p class="small muted">This goal is already Approved. As HR Admin, you can still send it back for ' +
+        "revision if something needs correcting.</p>";
+      html +=
+        '<p class="alert alert-warn mt-3">Returning this will reopen it for editing. If the employee edits ' +
+        "their KRAs/KPIs, any Progress Tracker achievement values already entered against them will be lost, " +
+        "since those rows get recreated from scratch on save.</p>";
+      if (state.approvalError) {
+        html += '<p class="alert alert-error mt-2">' + esc(state.approvalError) + "</p>";
+      }
+      if (state.approvalReturning) {
+        html +=
+          '<textarea rows="3" class="mt-3" id="return-comment" placeholder="Explain what needs revision...">' +
+          esc(state.approvalComment) +
+          "</textarea>";
+      }
+      html += '<div class="gap-2 mt-3">';
+      if (!state.approvalReturning) {
+        html += '<button class="btn-return" onclick="startReturn()">Return for revision</button>';
+      } else {
+        html += '<button class="btn-return" onclick="decide(\'' + goal.id + '\',\'RETURN\')">Confirm return</button>';
+      }
+      html += "</div></div>";
     }
 
     setContent(html);
@@ -1163,7 +1202,9 @@
   }
 
   // ---------------------------------------------------------------------
-  // Report (HR Admin only)
+  // Report (Manager: their downline; HR Admin: org-wide) -- downloads a
+  // formatted .xlsx built server-side, see generateReportDownload in
+  // Code.gs and buildReportXlsxBase64_ in Report.gs.
   // ---------------------------------------------------------------------
   function goReport() {
     state.view = "report";
@@ -1176,8 +1217,9 @@
     var html = navHtml();
     html += "<h1>Report</h1>";
     html +=
-      '<p class="muted mt-1">Regenerates the <strong>Report</strong> tab in your Google Sheet with every ' +
-      "employee's goal status and career development rating progress, side by side.</p>";
+      '<p class="muted mt-1">Downloads a formatted spreadsheet covering ' +
+      (state.user.systemRole === "HR_ADMIN" ? "everyone org-wide" : "your entire team (direct and skip-level)") +
+      ": goal status, KRA weightage, Progress Tracker completion, and Role Readiness, side by side.</p>";
 
     if (state.reportMessage) {
       html += '<p class="alert alert-ok mt-4">' + esc(state.reportMessage) + "</p>";
@@ -1187,7 +1229,7 @@
     }
 
     html += '<div class="mt-6">';
-    html += '<button class="btn-primary" onclick="generateReportClick()" id="generate-report-btn">Generate / refresh report</button>';
+    html += '<button class="btn-primary" onclick="generateReportClick()" id="generate-report-btn">Download report (.xlsx)</button>';
     html += "</div>";
 
     setContent(html);
@@ -1198,15 +1240,37 @@
     if (btn) btn.disabled = true;
     state.reportMessage = null;
     state.reportError = null;
-    runRpc("generateReportRpc", state.user.id)
+    runRpc("generateReportDownload", state.user.id)
       .then(function (result) {
-        state.reportMessage = "Report tab updated with " + result.rowCount + " employee rows.";
+        downloadBase64File_(result.base64, result.filename, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        state.reportMessage =
+          "Report downloaded: " + result.rowCount + (result.rowCount === 1 ? " employee row." : " employee rows.");
         renderReport();
       })
       .catch(function (err) {
         state.reportError = err.message || "Something went wrong.";
         renderReport();
       });
+  }
+
+  // Turns a base64 string from an RPC into a real local file download --
+  // there's no way to trigger a native "Save As" dialog directly from
+  // Apps Script, so this builds the file client-side as a Blob and clicks
+  // a throwaway <a download> link, which is what actually saves it to the
+  // browser's Downloads folder.
+  function downloadBase64File_(base64, filename, mimeType) {
+    var byteChars = atob(base64);
+    var byteNumbers = new Array(byteChars.length);
+    for (var i = 0; i < byteChars.length; i++) byteNumbers[i] = byteChars.charCodeAt(i);
+    var blob = new Blob([new Uint8Array(byteNumbers)], { type: mimeType });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   }
 
   // ---------------------------------------------------------------------

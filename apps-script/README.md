@@ -29,7 +29,7 @@ Apps Script's `HtmlService`.
      - `Seed.gs`
      - `Code.gs`
      - `Admin.gs`
-     - `Report.gs` *(the HR "Report" tab generator)*
+     - `Report.gs` *(builds the downloadable .xlsx report)*
      - `Index.html`
      - `Stylesheet.html`
      - `Javascript.html`
@@ -87,7 +87,7 @@ and add one row per person, in this exact column order:
 | Manager | Must exactly match another employee's **Name** in this same sheet, or leave blank. Add managers before the people who report to them. Shown in the UI as **Reporting Manager**. |
 | Role | `EMPLOYEE`, `MANAGER`, or `HR_ADMIN` — controls app permissions (who can see the approval queue, etc). Not shown on the employee's own profile, just used internally. |
 | Goal Cycle | Informational label for which round of goal-setting this is. |
-| Assessment Period | Informational label for which performance/promotion assessment period this is. No longer shown on the employee's My Details card, but still used in the Report tab. |
+| Assessment Period | Informational label for which performance/promotion assessment period this is. No longer shown on the employee's My Details card, but still included as a column in the downloadable Report. |
 | Email | Their login email. Must be unique. |
 | Password | Their login password — stored and compared as **plain text** (see note below), typically set to the same value as Employee Code. |
 | Entity | Free text, separate from Brand. Shown on the My Details card as its own **Entity** row, right below Brand. This column is appended after Password (not inserted earlier in the order) specifically so adding it to an already-seeded sheet is just "add one new column at the end" — every other column keeps its existing position. |
@@ -209,7 +209,7 @@ Right after signing in, employees see a one-time **guidelines** screen
 the text) before landing on the **Employee Dashboard**. The dashboard also
 shows a **My Details** card with their Employee Code, Brand, Entity,
 Designation, Reporting Manager, and Goal Cycle. Assessment Period isn't
-shown here (still used in the Report tab). Business Role isn't shown here
+shown here (still included in the downloadable Report). Business Role isn't shown here
 either (it's usually just a duplicate of Designation now that it
 auto-resolves — see below) but still drives what they see on the My
 Development tab; the internal permissions Role and their Email/Password
@@ -267,6 +267,24 @@ the rest of the cycle; a **Return** unlocks both again for editing and
 resubmission — `savePromotionRatings` is gated on the same goal-status
 check as `saveGoalDraft` (`getOrCreateGoal_` → `DRAFT`/`RETURNED`), so
 there's no separate lock state to keep in sync.
+
+**HR Admin can reopen an already-Approved goal.** Normally once a manager
+Approves, that's final for the cycle — the only way back to editable is a
+manager's Return, and only while the goal is still Submitted. As an
+exception, an **HR Admin** (not a manager, even the employee's own manager)
+can also Return a goal that's already **Approved**, from the same Approval
+Detail screen — a dedicated "HR: Return for revision" card appears there
+only for HR Admin, only on an Approved goal, with a required comment field
+(same validation as a normal Return). This goes through the same
+`decideGoal` RPC and the same RETURNED status as a regular Return; a
+manager without HR Admin's `systemRole` never sees this control and is
+rejected server-side if they somehow try. **This does delete Progress
+Tracker data**, by design (confirmed as acceptable): achievement values
+live on the KRA/KPI rows themselves, and once the employee edits and
+resubmits, `saveGoalDraft` deletes and recreates those rows from scratch —
+so any actuals a manager or HR had already entered against the old
+KRAs/KPIs are gone the moment the employee saves over them. There's no
+separate warning beyond the one shown on this screen at Return time.
 
 **Managers review both together.** The existing Approval Detail screen
 (Approvals → click an employee) now has a **Role Readiness** section right
@@ -335,29 +353,51 @@ Employee Details. Two columns exist purely to make this practical:
 **KRAs** and **KPIs** each got a denormalized, read-only-by-convention
 `employeeName` column (and KPIs also got `kraTitle`), auto-filled by the
 app when the row is created, so you can actually find the right row by
-eye instead of chasing an opaque internal id. Do **not** use the
-**Report** tab for this — it's pure output, fully cleared and rewritten
-every time someone regenerates it, so anything typed there is lost.
+eye instead of chasing an opaque internal id.
 
 The new columns, all appended at the end (never inserted earlier in the
 order, same reasoning as Employee Details' Entity column): **KRAs** gets
 `achievement`, `employeeName`; **KPIs** gets `achievement`, `employeeName`,
 `kraTitle`.
 
-## HR report (the "Report" tab)
+## Report (a downloadable .xlsx, not a Sheet tab)
 
-HR Admins get a **Report** nav link with a single "Generate / refresh
-report" button. Clicking it (or running `generateReport()` from the Apps
-Script editor) writes one row per employee to a **Report** tab: Employee
-Code, Name, Brand, Entity, Designation, Business Role, Reporting Manager,
-Goal Cycle, Assessment Period, Goal Status, KRA Count, Total KRA Weightage,
-Current Level, Target Level, Competencies Required, Competencies Rated,
-Avg Self-Rating, and when ratings were last updated — everything in one
-place instead of opening each person's screen individually.
+Managers and HR Admins both get a **Report** nav link with a single
+"Download report (.xlsx)" button. Clicking it builds a formatted
+spreadsheet and downloads it straight to the browser's Downloads folder —
+there's no "Report" tab to go find in this Sheet anymore, and nothing
+here writes to any tab you might hand-edit.
 
-Unlike the hand-editable reference tabs, **Report is pure output**: every
-run fully clears and rewrites it, so don't hand-edit it — your changes
-would just be overwritten next time someone regenerates it.
+**Scope:** HR Admin's report covers everyone org-wide. A Manager's report
+covers their **entire downline** (direct and skip-level reports, same
+visibility as the dashboard's "My team" section) — this is a read-only
+report, not an approval action, so it isn't limited to direct reports the
+way Approve/Return is.
+
+**Columns**, grouped left to right — Identity (Employee Code, Name,
+Designation, Reporting Manager), Goal (Status, KRA Count, Total KRA
+Weightage), Progress (Goal Progress % — the same weighted rollup the
+Progress Tracker screen shows, blank if that goal isn't Approved yet),
+Role Readiness (Current Level, Target Level, Competencies Rated, Avg
+Self-Rating). The Goal Status and Goal Progress % cells are background-
+colored to match the in-app badges (green Approved / 100%, amber
+partial/Revision Required, etc.) so the whole sheet scans at a glance.
+
+**How it's actually built** (worth knowing if this ever needs debugging):
+Apps Script can't hand-craft `.xlsx` bytes directly, so
+`buildReportXlsxBase64_()` in `Report.gs` creates a real temporary Google
+Sheet, formats it (bold header, frozen row, the status/progress coloring
+above), exports it through Sheets' own export endpoint
+(`.../export?format=xlsx`), base64-encodes the bytes, and **deletes the
+temp Sheet** before the RPC returns — it exists only for the duration of
+that one click, nothing is left behind in Drive. The browser then turns
+that base64 payload into a real file download client-side
+(`downloadBase64File_()` in `Javascript.html`) via a Blob and a throwaway
+`<a download>` link, since there's no way to trigger a native "Save As"
+dialog directly from Apps Script. The very first time this runs, Google
+may prompt for a one-time re-authorization (creating/deleting Drive files
+is a broader permission than the rest of the app uses) — same kind of
+click-through as the first time you ran `seedAll()`.
 
 ## Re-seeding
 

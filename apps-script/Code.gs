@@ -239,14 +239,41 @@ function savePromotionRatings(userId, ratings) {
   return { ok: true, errors: [] };
 }
 
-/** RPC: HR-only -- regenerates the "Report" tab in the Sheet. */
-function generateReportRpc(userId) {
+/**
+ * RPC: generates a downloadable .xlsx report. HR Admin gets everyone
+ * org-wide; a Manager gets their entire downline (direct + skip-level,
+ * matching what they already see on the dashboard -- this is a read-only
+ * report, not an approval action, so the wider visibility is fine here).
+ */
+function generateReportDownload(userId) {
   resetTableCache_();
   var user = requireUser_(userId);
-  if (user.systemRole !== "HR_ADMIN") {
-    throw new Error("Only HR Admins can generate the report.");
+  if (user.systemRole !== "MANAGER" && user.systemRole !== "HR_ADMIN") {
+    throw new Error("You don't have access to generate a report.");
   }
-  return generateReport();
+
+  var users = readEmployeesResolved_();
+  var relevant;
+  if (user.systemRole === "HR_ADMIN") {
+    relevant = users;
+  } else {
+    var downlineIds = getDownlineIds_(users, userId);
+    relevant = users.filter(function (u) {
+      return downlineIds.indexOf(u.id) !== -1;
+    });
+  }
+
+  var built = buildReportRows_(relevant);
+  var dateStr = new Date().toISOString().slice(0, 10);
+  var scopeLabel = user.systemRole === "HR_ADMIN" ? "Org-wide" : user.name;
+  var title = "Elevate Goal Report - " + scopeLabel + " - " + dateStr;
+  var base64 = buildReportXlsxBase64_(title, built.headers, built.rows);
+
+  return {
+    base64: base64,
+    filename: title.replace(/[^A-Za-z0-9 _-]/g, "") + ".xlsx",
+    rowCount: built.rows.length,
+  };
 }
 
 /** RPC: the manager/HR approval queue. */
@@ -322,6 +349,17 @@ function getApprovalDetail(userId, goalId) {
 }
 
 /** RPC: approve or return a submitted goal. action is "APPROVE" or "RETURN". */
+/**
+ * RPC: approve or return a submitted goal. action is "APPROVE" or "RETURN".
+ * A direct manager or HR Admin can decide a SUBMITTED goal as usual. As a
+ * separate, narrower power, HR Admin (not managers) can also RETURN a
+ * goal that's already APPROVED -- e.g. to correct a mistake after the
+ * fact. Note this reopens the goal for editing (status -> RETURNED, same
+ * as any other return), so if the employee then edits their KRAs/KPIs,
+ * saveGoalDraft recreates those rows from scratch and any Progress
+ * Tracker achievement values entered against the old rows are lost --
+ * the UI surfaces this as an explicit warning before HR confirms.
+ */
 function decideGoal(userId, goalId, action, comment) {
   resetTableCache_();
   var user = requireUser_(userId);
@@ -334,7 +372,19 @@ function decideGoal(userId, goalId, action, comment) {
   var isDirectManager = employee.managerId === userId;
   var isHrAdmin = user.systemRole === "HR_ADMIN";
   if (!isDirectManager && !isHrAdmin) throw new Error("You are not authorized to review this goal.");
-  if (goal.status !== "SUBMITTED") throw new Error("This goal is not awaiting approval.");
+
+  if (action === "APPROVE") {
+    if (goal.status !== "SUBMITTED") throw new Error("This goal is not awaiting approval.");
+  } else if (action === "RETURN") {
+    if (goal.status !== "SUBMITTED" && goal.status !== "APPROVED") {
+      throw new Error("This goal is not awaiting approval.");
+    }
+    if (goal.status === "APPROVED" && !isHrAdmin) {
+      throw new Error("Only HR Admin can return a goal that has already been Approved.");
+    }
+  } else {
+    throw new Error("Unknown action: " + action);
+  }
 
   if (action === "RETURN" && !str_(comment).trim()) {
     throw new Error("A comment is required when returning a goal for revision.");
@@ -347,13 +397,11 @@ function decideGoal(userId, goalId, action, comment) {
       approvedAt: now,
       updatedAt: now,
     });
-  } else if (action === "RETURN") {
+  } else {
     updateRowById(TABLES.GOALS.name, TABLES.GOALS.headers, goalId, {
       status: "RETURNED",
       updatedAt: now,
     });
-  } else {
-    throw new Error("Unknown action: " + action);
   }
 
   insertRow(TABLES.APPROVAL_HISTORY.name, TABLES.APPROVAL_HISTORY.headers, {
