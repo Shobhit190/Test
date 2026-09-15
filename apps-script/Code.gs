@@ -88,7 +88,7 @@ function getGoalScreen(userId) {
 /** RPC: replace this goal's KRAs/KPIs with the given (unvalidated) draft content. */
 function saveGoalDraft(userId, goalId, kras) {
   resetTableCache_();
-  requireUser_(userId);
+  var user = requireUser_(userId);
   var goal = findOne_(TABLES.GOALS.name, TABLES.GOALS.headers, function (g) {
     return g.id === goalId;
   });
@@ -121,6 +121,7 @@ function saveGoalDraft(userId, goalId, kras) {
       description: str_(kra.description).trim(),
       weight: Math.round(Number(kra.weight) || 0),
       order: index,
+      employeeName: user.name,
     });
     (kra.kpis || [])
       .slice(0, MAX_KPIS_PER_KRA)
@@ -135,6 +136,8 @@ function saveGoalDraft(userId, goalId, kras) {
           order: kpiIndex,
           weight: Math.round(Number(kpi.weight) || 0),
           uom: str_(kpi.uom).trim(),
+          employeeName: user.name,
+          kraTitle: title,
         });
       });
   });
@@ -362,4 +365,127 @@ function decideGoal(userId, goalId, action, comment) {
   });
 
   return { ok: true };
+}
+
+/**
+ * RPC: the list of people a manager/HR can open a Progress Tracker for.
+ * Managers see their direct reports only (progress-entry authority is
+ * direct-manager-only, same as Approve/Return); HR sees everyone. Each
+ * entry says whether that person's goal is Approved yet, since the
+ * tracker itself isn't available until then.
+ */
+function getProgressTrackerTeam(userId) {
+  resetTableCache_();
+  var user = requireUser_(userId);
+  if (user.systemRole !== "MANAGER" && user.systemRole !== "HR_ADMIN") {
+    throw new Error("You don't have access to the Progress Tracker for other people.");
+  }
+  var cycle = getActiveCycle_();
+  var users = readEmployeesResolved_();
+  var relevant =
+    user.systemRole === "HR_ADMIN"
+      ? users.filter(function (u) {
+          return u.id !== userId;
+        })
+      : users.filter(function (u) {
+          return u.managerId === userId;
+        });
+
+  var goals = readTable(TABLES.GOALS.name, TABLES.GOALS.headers).filter(function (g) {
+    return g.cycleId === cycle.id;
+  });
+  var goalsByEmployee = indexBy_(goals, "employeeId");
+
+  return relevant
+    .map(function (u) {
+      var goal = goalsByEmployee[u.id];
+      return {
+        employeeId: u.id,
+        employeeName: u.name,
+        designationName: u.designationName,
+        goalStatus: goal ? goal.status : "DRAFT",
+        available: !!goal && goal.status === "APPROVED",
+      };
+    })
+    .sort(function (a, b) {
+      return a.employeeName.localeCompare(b.employeeName);
+    });
+}
+
+/**
+ * RPC: the Progress Tracker screen for one employee (defaults to the
+ * caller themself). Viewing someone else's requires being their direct
+ * manager or HR Admin -- see getProgressTrackerData_ in Repository.gs for
+ * the Approved-only availability rule and the completion-percentage math.
+ */
+function getProgressTracker(userId, employeeId) {
+  resetTableCache_();
+  var user = requireUser_(userId);
+  var targetId = employeeId || userId;
+  var canEdit = false;
+  if (targetId !== userId) {
+    var target = requireUser_(targetId);
+    var isDirectManager = target.managerId === userId;
+    var isHrAdmin = user.systemRole === "HR_ADMIN";
+    if (!isDirectManager && !isHrAdmin) {
+      throw new Error("You don't have access to this person's progress tracker.");
+    }
+    canEdit = true;
+  }
+  var data = getProgressTrackerData_(targetId);
+  data.canEdit = canEdit;
+  return data;
+}
+
+/**
+ * RPC: bulk-saves achievement values for one employee's Progress Tracker.
+ * Only their direct manager or HR Admin may call this, and only once the
+ * goal is Approved. kraUpdates: [{ id: kraId, achievement, kpis: [{ id:
+ * kpiId, achievement }] }] -- a KRA's own achievement is written only when
+ * it has zero KPIs (otherwise its progress is always computed from its
+ * KPIs, so a stray value sent for a KRA that does have KPIs is silently
+ * ignored rather than failing the whole save).
+ */
+function saveProgress(userId, employeeId, kraUpdates) {
+  resetTableCache_();
+  var user = requireUser_(userId);
+  var employee = requireUser_(employeeId);
+  var isDirectManager = employee.managerId === userId;
+  var isHrAdmin = user.systemRole === "HR_ADMIN";
+  if (!isDirectManager && !isHrAdmin) {
+    throw new Error("You are not authorized to update this person's progress.");
+  }
+
+  var cycle = getActiveCycle_();
+  var goal = findOne_(TABLES.GOALS.name, TABLES.GOALS.headers, function (g) {
+    return g.employeeId === employeeId && g.cycleId === cycle.id;
+  });
+  if (!goal || goal.status !== "APPROVED") {
+    throw new Error("Progress can only be tracked once this person's goal is Approved.");
+  }
+
+  var allKras = readTable(TABLES.KRAS.name, TABLES.KRAS.headers).filter(function (k) {
+    return k.goalId === goal.id;
+  });
+  var krasById = indexBy_(allKras, "id");
+  var allKpis = readTable(TABLES.KPIS.name, TABLES.KPIS.headers);
+  var kpisById = indexBy_(allKpis, "id");
+
+  (kraUpdates || []).forEach(function (kraUpdate) {
+    var kra = krasById[kraUpdate.id];
+    if (!kra) return; // ignore rows that don't belong to this goal
+    var kraHasKpis = allKpis.some(function (kpi) {
+      return kpi.kraId === kra.id;
+    });
+    if (!kraHasKpis && kraUpdate.achievement !== undefined && kraUpdate.achievement !== null) {
+      updateRowById(TABLES.KRAS.name, TABLES.KRAS.headers, kra.id, { achievement: kraUpdate.achievement });
+    }
+    (kraUpdate.kpis || []).forEach(function (kpiUpdate) {
+      var kpi = kpisById[kpiUpdate.id];
+      if (!kpi || kpi.kraId !== kra.id) return; // ignore ids that don't belong to this KRA/goal
+      updateRowById(TABLES.KPIS.name, TABLES.KPIS.headers, kpi.id, { achievement: kpiUpdate.achievement });
+    });
+  });
+
+  return getProgressTrackerData_(employeeId);
 }

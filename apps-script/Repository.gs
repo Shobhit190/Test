@@ -377,3 +377,112 @@ function getOrCreateGoal_(userId) {
   }
   return getFullGoal_(existing.id);
 }
+
+/**
+ * A KPI's completion %, comparing the manager-entered achievement against
+ * the Target in the KPI's own unit (e.g. actual 12 against a target of
+ * "20" for a "%" KPI -> 60%). Returns null -- not 0 -- when there's
+ * nothing to compute from (no achievement entered yet, or a non-numeric
+ * Target), so the UI can show "Not yet updated" instead of a misleading 0%.
+ */
+function kpiCompletionPct_(kpi) {
+  var target = Number(kpi.target);
+  if (!isFinite(target) || target <= 0) return null;
+  if (kpi.achievement === "" || kpi.achievement === null || kpi.achievement === undefined) return null;
+  var actual = Number(kpi.achievement);
+  if (!isFinite(actual)) return null;
+  return (actual / target) * 100;
+}
+
+/**
+ * A KRA's completion is the weighted average of its KPIs' completion,
+ * using the same weightages validated to sum to 100% at submit time. A KPI
+ * with no computable completion counts as 0%, not excluded -- otherwise a
+ * KRA with only its highest-weighted KPI updated would misleadingly read
+ * as near-complete.
+ */
+function weightedKraCompletionPct_(kpisWithCompletion) {
+  var weightedSum = kpisWithCompletion.reduce(function (sum, kpi) {
+    return sum + (kpi.completionPct === null ? 0 : kpi.completionPct) * kpi.weight;
+  }, 0);
+  return weightedSum / 100;
+}
+
+/**
+ * Builds the read model for the Progress Tracker screen: the employee's
+ * current-cycle goal, only once it's Approved (progress tracking starts
+ * once the goal is finalized and its KRAs/KPIs are frozen -- saveGoalDraft
+ * can no longer touch them, so achievement values are never wiped out from
+ * under a manager mid-cycle). Each KRA/KPI carries its achievement value
+ * and computed completion percentage.
+ */
+function getProgressTrackerData_(employeeId) {
+  var cycle = getActiveCycle_();
+  var employee = requireUser_(employeeId);
+  var goal = findOne_(TABLES.GOALS.name, TABLES.GOALS.headers, function (g) {
+    return g.employeeId === employeeId && g.cycleId === cycle.id;
+  });
+
+  if (!goal || goal.status !== "APPROVED") {
+    return { available: false, employeeName: employee.name, goalStatus: goal ? goal.status : "DRAFT" };
+  }
+
+  var allKras = readTable(TABLES.KRAS.name, TABLES.KRAS.headers)
+    .filter(function (k) {
+      return k.goalId === goal.id;
+    })
+    .sort(function (a, b) {
+      return a.order - b.order;
+    });
+  var allKpis = readTable(TABLES.KPIS.name, TABLES.KPIS.headers);
+
+  var kras = allKras.map(function (k) {
+    var kpis = allKpis
+      .filter(function (kpi) {
+        return kpi.kraId === k.id;
+      })
+      .sort(function (a, b) {
+        return a.order - b.order;
+      })
+      .map(function (kpi) {
+        return {
+          id: kpi.id,
+          title: kpi.title,
+          target: kpi.target,
+          uom: kpi.uom,
+          weight: Number(kpi.weight) || 0,
+          achievement:
+            kpi.achievement === "" || kpi.achievement === null || kpi.achievement === undefined
+              ? null
+              : Number(kpi.achievement),
+          completionPct: kpiCompletionPct_(kpi),
+        };
+      });
+
+    var kraAchievement =
+      k.achievement === "" || k.achievement === null || k.achievement === undefined ? null : Number(k.achievement);
+    var completionPct = kpis.length > 0 ? weightedKraCompletionPct_(kpis) : kraAchievement;
+
+    return {
+      id: k.id,
+      title: k.title,
+      weight: Number(k.weight),
+      achievement: kraAchievement,
+      kpis: kpis,
+      completionPct: completionPct,
+    };
+  });
+
+  var goalCompletionPct =
+    kras.reduce(function (sum, k) {
+      return sum + (k.completionPct === null ? 0 : k.completionPct) * k.weight;
+    }, 0) / 100;
+
+  return {
+    available: true,
+    employeeName: employee.name,
+    goalStatus: goal.status,
+    kras: kras,
+    goalCompletionPct: goalCompletionPct,
+  };
+}

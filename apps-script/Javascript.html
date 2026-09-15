@@ -22,6 +22,11 @@
     approvalError: null,
     reportMessage: null,
     reportError: null,
+    progressTeam: null,
+    progressTracker: null, // getProgressTracker() response for the currently open person
+    progressEmployeeId: null,
+    progressMessage: null,
+    progressError: null,
   };
 
   var MIN_KRAS = 2, MAX_KRAS = 5, MAX_KPIS_PER_KRA = 3, KRA_WEIGHT_TOTAL = 100, KPI_WEIGHT_TOTAL = 100;
@@ -64,7 +69,8 @@
     var u = state.user;
     var links = '<span class="navlink" onclick="goDashboard()">Goal Setting</span>' +
       '<span class="navlink" onclick="goGoal()">My Goals</span>' +
-      '<span class="navlink" onclick="goPromotion()">My Development</span>';
+      '<span class="navlink" onclick="goPromotion()">My Development</span>' +
+      '<span class="navlink" onclick="goProgressTrackerEntry()">Progress Tracker</span>';
     if (u.systemRole === "MANAGER" || u.systemRole === "HR_ADMIN") {
       links += '<span class="navlink" onclick="goApprovals()">Approvals</span>';
     }
@@ -1193,6 +1199,198 @@
       .catch(function (err) {
         state.reportError = err.message || "Something went wrong.";
         renderReport();
+      });
+  }
+
+  // ---------------------------------------------------------------------
+  // Progress Tracker
+  // ---------------------------------------------------------------------
+  function goProgressTrackerEntry() {
+    if (state.user.systemRole === "EMPLOYEE") {
+      openProgressTracker(null);
+    } else {
+      goProgressTrackerTeam();
+    }
+  }
+
+  function goProgressTrackerTeam() {
+    state.view = "progress-team";
+    setContent('<div class="center-screen"><p class="spinner-inline">Loading…</p></div>');
+    runRpc("getProgressTrackerTeam", state.user.id).then(renderProgressTrackerTeam).catch(showFatal);
+  }
+
+  function renderProgressTrackerTeam(data) {
+    state.progressTeam = data;
+    var html = navHtml();
+    html += "<h1>Progress Tracker</h1>";
+    html +=
+      '<p class="small muted mt-1">' +
+      (state.user.systemRole === "HR_ADMIN" ? "Track progress for anyone org-wide." : "Track progress for your direct reports.") +
+      "</p>";
+    html += '<p class="small mt-3"><span class="link" onclick="openProgressTracker(null)">View my own progress &rarr;</span></p>';
+
+    html += '<div class="stack mt-4">';
+    if (data.length === 0) {
+      html += '<p class="card muted" style="text-align:center;">No one to show here yet.</p>';
+    }
+    data.forEach(function (p) {
+      html +=
+        '<div class="card row"' +
+        (p.available ? ' style="cursor:pointer" onclick="openProgressTracker(\'' + p.employeeId + '\')"' : ' style="opacity:0.6"') +
+        '><div><p style="font-weight:500">' +
+        esc(p.employeeName) +
+        '</p><p class="small muted">' +
+        esc(p.designationName || "—") +
+        "</p></div>" +
+        (p.available
+          ? '<span class="link small">Open &rarr;</span>'
+          : '<span class="small muted">Goal not yet Approved</span>') +
+        "</div>";
+    });
+    html += "</div>";
+    setContent(html);
+  }
+
+  function openProgressTracker(employeeId) {
+    state.view = "progress-tracker";
+    state.progressEmployeeId = employeeId;
+    state.progressMessage = null;
+    state.progressError = null;
+    setContent('<div class="center-screen"><p class="spinner-inline">Loading…</p></div>');
+    runRpc("getProgressTracker", state.user.id, employeeId).then(renderProgressTracker).catch(showFatal);
+  }
+
+  function completionBadgeHtml_(pct) {
+    if (pct === null) return '<span class="badge badge-neutral">Not yet updated</span>';
+    var cls = pct >= 100 ? "badge-ok" : pct >= 50 ? "badge-gold" : "badge-bad";
+    return '<span class="badge ' + cls + '">' + Math.round(pct) + "% complete</span>";
+  }
+
+  function renderProgressTracker(data) {
+    state.progressTracker = data;
+    var html = navHtml();
+    html += "<h1>Progress Tracker" + (data.employeeName ? " &mdash; " + esc(data.employeeName) : "") + "</h1>";
+
+    if (state.progressMessage) html += '<p class="alert alert-ok mt-4">' + esc(state.progressMessage) + "</p>";
+    if (state.progressError) html += '<p class="alert alert-error mt-4">' + esc(state.progressError) + "</p>";
+
+    if (!data.available) {
+      html +=
+        '<p class="alert alert-warn mt-4">' +
+        esc(data.employeeName) +
+        "&rsquo;s goal isn&rsquo;t Approved yet (currently " +
+        esc(STATUS_LABELS[data.goalStatus] || data.goalStatus) +
+        "), so there&rsquo;s nothing to track yet. Progress tracking starts once a goal is Approved.</p>";
+      setContent(html);
+      return;
+    }
+
+    html +=
+      '<div class="row mt-2">' +
+      completionBadgeHtml_(data.goalCompletionPct) +
+      '<span class="small muted">Overall goal completion</span></div>';
+
+    html += '<div class="stack mt-6">';
+    data.kras.forEach(function (kra) {
+      html +=
+        '<div class="card"><div class="row"><p style="font-weight:500">' +
+        esc(kra.title) +
+        "</p>" +
+        completionBadgeHtml_(kra.completionPct) +
+        "</div>";
+      html += '<p class="small muted mt-1">' + kra.weight + "% of goal</p>";
+
+      if (kra.kpis.length === 0) {
+        html += '<div class="mt-3">';
+        if (data.canEdit) {
+          html +=
+            '<label class="small muted">KRA completion %</label>' +
+            '<input type="number" style="width:120px" placeholder="%" value="' +
+            (kra.achievement === null ? "" : kra.achievement) +
+            '" oninput="updateProgressValue(\'' +
+            kra.id +
+            "',null,this.value)\" />";
+        } else {
+          html +=
+            '<p class="small">' + (kra.achievement === null ? "Not yet updated" : kra.achievement + "%") + "</p>";
+        }
+        html += "</div>";
+      } else {
+        html += '<div class="stack mt-3" style="padding-left:8px;gap:6px">';
+        kra.kpis.forEach(function (kpi) {
+          html += '<div class="row" style="padding:8px;border:1px solid var(--line);border-radius:8px">';
+          html += '<div><p class="small" style="font-weight:500">' + esc(kpi.title) + "</p>";
+          html +=
+            '<p class="small muted">Target: ' + esc(kpi.target) + (kpi.uom ? " " + esc(kpi.uom) : "") + "</p></div>";
+          html += '<div class="gap-2">';
+          if (data.canEdit) {
+            html +=
+              '<input type="number" style="width:100px" placeholder="Actual" value="' +
+              (kpi.achievement === null ? "" : kpi.achievement) +
+              '" oninput="updateProgressValue(\'' +
+              kra.id +
+              "','" +
+              kpi.id +
+              '\',this.value)" /><span class="muted small">' +
+              esc(kpi.uom || "") +
+              "</span>";
+          } else if (kpi.achievement !== null) {
+            html += '<span class="small muted">' + kpi.achievement + " " + esc(kpi.uom || "") + "</span>";
+          }
+          html += completionBadgeHtml_(kpi.completionPct);
+          html += "</div></div>";
+        });
+        html += "</div>";
+      }
+      html += "</div>";
+    });
+    html += "</div>";
+
+    if (data.canEdit) {
+      html +=
+        '<div class="gap-2 mt-8 actions-divider"><button class="btn-primary" onclick="saveProgressClick()" id="save-progress-btn">Save progress</button></div>';
+    }
+
+    setContent(html);
+  }
+
+  function updateProgressValue(kraId, kpiId, value) {
+    var kra = state.progressTracker.kras.filter(function (k) {
+      return k.id === kraId;
+    })[0];
+    if (!kra) return;
+    var num = value === "" ? null : Number(value);
+    if (kpiId) {
+      var kpi = kra.kpis.filter(function (k) {
+        return k.id === kpiId;
+      })[0];
+      if (kpi) kpi.achievement = num;
+    } else {
+      kra.achievement = num;
+    }
+  }
+
+  function saveProgressClick() {
+    var btn = document.getElementById("save-progress-btn");
+    if (btn) btn.disabled = true;
+    var kraUpdates = state.progressTracker.kras.map(function (kra) {
+      return {
+        id: kra.id,
+        achievement: kra.achievement,
+        kpis: kra.kpis.map(function (kpi) {
+          return { id: kpi.id, achievement: kpi.achievement };
+        }),
+      };
+    });
+    runRpc("saveProgress", state.user.id, state.progressEmployeeId || state.user.id, kraUpdates)
+      .then(function (data) {
+        state.progressMessage = "Progress saved.";
+        state.progressError = null;
+        renderProgressTracker(data);
+      })
+      .catch(function (err) {
+        if (btn) btn.disabled = false;
+        showFatal(err);
       });
   }
 

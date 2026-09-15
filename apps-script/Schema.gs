@@ -91,11 +91,22 @@ var TABLES = {
   },
   KRAS: {
     name: "KRAs",
-    headers: ["id", "goalId", "title", "description", "weight", "order"],
+    // achievement/employeeName appended at the end -- achievement is only
+    // ever written to when this KRA has zero KPIs (otherwise its progress
+    // is computed live from its KPIs' achievement); employeeName is a
+    // denormalized, read-only-by-convention column purely so HR/managers
+    // can identify a row when hand-editing achievement directly in the
+    // sheet (see Progress Tracker in README.md).
+    headers: ["id", "goalId", "title", "description", "weight", "order", "achievement", "employeeName"],
   },
   KPIS: {
     name: "KPIs",
-    headers: ["id", "kraId", "title", "target", "order", "weight", "uom"],
+    // achievement/employeeName/kraTitle appended at the end, same reasoning
+    // as KRAs above -- achievement holds the actual current value in the
+    // KPI's own unit (e.g. 12 for a target of "20" with UOM "%"), and
+    // employeeName/kraTitle are denormalized so a KPI row is identifiable
+    // without following its opaque kraId.
+    headers: ["id", "kraId", "title", "target", "order", "weight", "uom", "achievement", "employeeName", "kraTitle"],
   },
   // No longer written by the goal flow -- competencies were removed from
   // goal-setting entirely (see PROMOTION_RATINGS above for the replacement).

@@ -298,6 +298,52 @@ a competency ladder, so Faculty employees should just leave Business Role
 and Designation blank (or use a Designation that doesn't match a ladder
 name) until that's designed.
 
+## Progress Tracker (tracking actuals against KRAs/KPIs)
+
+Separate from goal-setting and Role Readiness, there's a third screen,
+**Progress Tracker**, for recording how much of an *Approved* goal has
+actually been achieved so far. It only becomes available once a goal is
+Approved — KRAs/KPIs are frozen at that point (the goal is no longer
+editable), so progress numbers are never wiped out by a later edit.
+
+**Who enters it:** the employee's direct manager, or HR Admin. Employees
+see their own tracker read-only. Skip-level managers can already *see*
+their downline on the dashboard, but entering progress stays with the
+direct manager specifically, same authority boundary as Approve/Return.
+
+**What gets entered, and how completion is computed:** for each KPI, the
+manager enters the **actual current value in that KPI's own unit** — e.g.
+`12` against a Target of `20` with UOM `%`, or `60` against a Target of
+`500` with UOM `Number` — not an abstract 0–100 number. The KPI's
+completion % is then `actual ÷ target × 100`. A KRA's completion % is the
+weighted average of its KPIs' completion, using the same KPI weightages
+validated to sum to 100% at submit time (`weightedKraCompletionPct_()` in
+`Repository.gs`); a KPI with no achievement entered yet counts as 0% in
+that average rather than being excluded, so a KRA doesn't misleadingly
+read as "on track" just because its highest-weighted KPI happened to be
+updated. A KRA with **zero KPIs** has no KPI data to compute from, so it
+gets its own manually-entered completion % instead. The whole goal's
+completion is the same weighted-average pattern one level up, using KRA
+weights.
+
+**Editing the sheet directly instead of the form.** Since the achievement
+values live in ordinary columns on the existing KRAs/KPIs tabs (see
+below), you can skip the in-app form entirely and just type a number
+directly into a cell — the portal always reads the live sheet, so it
+shows up immediately with no sync step, exactly like hand-editing
+Employee Details. Two columns exist purely to make this practical:
+**KRAs** and **KPIs** each got a denormalized, read-only-by-convention
+`employeeName` column (and KPIs also got `kraTitle`), auto-filled by the
+app when the row is created, so you can actually find the right row by
+eye instead of chasing an opaque internal id. Do **not** use the
+**Report** tab for this — it's pure output, fully cleared and rewritten
+every time someone regenerates it, so anything typed there is lost.
+
+The new columns, all appended at the end (never inserted earlier in the
+order, same reasoning as Employee Details' Entity column): **KRAs** gets
+`achievement`, `employeeName`; **KPIs** gets `achievement`, `employeeName`,
+`kraTitle`.
+
 ## HR report (the "Report" tab)
 
 HR Admins get a **Report** nav link with a single "Generate / refresh
