@@ -1290,6 +1290,34 @@
     runRpc("getProgressTrackerTeam", state.user.id).then(renderProgressTrackerTeam).catch(showFatal);
   }
 
+  function progressSummaryCounts_(data) {
+    var counts = { completed: 0, onTrack: 0, behind: 0, notStarted: 0 };
+    data.forEach(function (p) {
+      if (!p.available || !isNum_(p.goalCompletionPct)) {
+        counts.notStarted++;
+      } else if (p.goalCompletionPct >= 100) {
+        counts.completed++;
+      } else if (p.goalCompletionPct >= 50) {
+        counts.onTrack++;
+      } else {
+        counts.behind++;
+      }
+    });
+    return counts;
+  }
+
+  function progressSummaryTileHtml_(count, label, cls) {
+    return (
+      '<div class="progress-summary-tile ' +
+      cls +
+      '"><span class="progress-summary-count">' +
+      count +
+      '</span><span class="progress-summary-label">' +
+      esc(label) +
+      "</span></div>"
+    );
+  }
+
   function renderProgressTrackerTeam(data) {
     state.progressTeam = data;
     var html = navHtml();
@@ -1299,6 +1327,16 @@
       (state.user.systemRole === "HR_ADMIN" ? "Track progress for anyone org-wide." : "Track progress for your direct reports.") +
       "</p>";
     html += '<p class="small mt-3"><span class="link" onclick="openProgressTracker(null)">View my own progress &rarr;</span></p>';
+
+    if (data.length > 0) {
+      var counts = progressSummaryCounts_(data);
+      html += '<div class="progress-summary-row mt-4">';
+      html += progressSummaryTileHtml_(counts.completed, "Completed", "is-ok");
+      html += progressSummaryTileHtml_(counts.onTrack, "On Track", "is-gold");
+      html += progressSummaryTileHtml_(counts.behind, "Behind", "is-bad");
+      html += progressSummaryTileHtml_(counts.notStarted, "Not Started", "is-neutral");
+      html += "</div>";
+    }
 
     html += '<div class="stack mt-4">';
     if (data.length === 0) {
@@ -1335,17 +1373,23 @@
     runRpc("getProgressTracker", state.user.id, employeeId).then(renderProgressTracker).catch(showFatal);
   }
 
-  function completionBadgeHtml_(pct) {
-    if (!isNum_(pct)) return '<span class="badge badge-neutral">Not yet updated</span>';
-    var cls = pct >= 100 ? "badge-ok" : pct >= 50 ? "badge-gold" : "badge-bad";
-    return '<span class="badge ' + cls + '">' + Math.round(pct) + "% complete</span>";
-  }
-
-  // Same red/gold/green thresholds as completionBadgeHtml_'s badge, so a
-  // progress bar and its badge never disagree about where something stands.
+  // Same red/gold/green thresholds everywhere -- badge, bar, ring, and the
+  // KRA card's background tint -- so nothing on this screen ever disagrees
+  // about where something stands.
   function progressFillClass_(pct) {
     if (!isNum_(pct)) return "is-empty";
     return pct >= 100 ? "is-ok" : pct >= 50 ? "is-gold" : "is-bad";
+  }
+  function completionStatusLabel_(pct) {
+    if (!isNum_(pct)) return "Not started";
+    if (pct >= 100) return "Completed";
+    if (pct >= 50) return "On Track";
+    return "Behind";
+  }
+  function completionBadgeHtml_(pct) {
+    var cls = progressFillClass_(pct);
+    var badgeCls = cls === "is-empty" ? "badge-neutral" : cls === "is-ok" ? "badge-ok" : cls === "is-gold" ? "badge-gold" : "badge-bad";
+    return '<span class="badge ' + badgeCls + '">' + completionStatusLabel_(pct) + "</span>";
   }
   function progressBarHtml_(pct, size) {
     var width = isNum_(pct) ? Math.max(0, Math.min(100, pct)) : 0;
@@ -1358,6 +1402,52 @@
       width +
       '%"></div></div>'
     );
+  }
+
+  // Hero completion ring -- an SVG circle whose visible arc is controlled by
+  // stroke-dasharray/stroke-dashoffset (a fixed dasharray equal to the
+  // circle's full circumference, with the dashoffset pulled back to reveal
+  // only `pct` percent of it).
+  var RING_RADIUS = 52;
+  var RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+  function ringOffset_(pct) {
+    var clamped = isNum_(pct) ? Math.max(0, Math.min(100, pct)) : 0;
+    return RING_CIRCUMFERENCE * (1 - clamped / 100);
+  }
+  function ringCenterHtml_(pct) {
+    return '<span class="ring-num">' + (isNum_(pct) ? Math.round(pct) : "—") + "</span>" + (isNum_(pct) ? '<span class="ring-unit">%</span>' : "");
+  }
+  function ringHtml_(pct, idPrefix) {
+    return (
+      '<div class="ring"><svg class="ring-svg" viewBox="0 0 120 120">' +
+      '<circle class="ring-track" cx="60" cy="60" r="' +
+      RING_RADIUS +
+      '"></circle><circle class="ring-fill ' +
+      progressFillClass_(pct) +
+      '" id="' +
+      idPrefix +
+      '-circle" cx="60" cy="60" r="' +
+      RING_RADIUS +
+      '" style="stroke-dasharray:' +
+      RING_CIRCUMFERENCE.toFixed(1) +
+      ";stroke-dashoffset:" +
+      ringOffset_(pct).toFixed(1) +
+      '"></circle></svg>' +
+      '<div class="ring-center" id="' +
+      idPrefix +
+      '-center">' +
+      ringCenterHtml_(pct) +
+      "</div></div>"
+    );
+  }
+  function updateRingUI_(idPrefix, pct) {
+    var circle = document.getElementById(idPrefix + "-circle");
+    if (circle) {
+      circle.setAttribute("class", "ring-fill " + progressFillClass_(pct));
+      circle.setAttribute("style", "stroke-dasharray:" + RING_CIRCUMFERENCE.toFixed(1) + ";stroke-dashoffset:" + ringOffset_(pct).toFixed(1));
+    }
+    var center = document.getElementById(idPrefix + "-center");
+    if (center) center.innerHTML = ringCenterHtml_(pct);
   }
 
   function renderProgressTracker(data) {
@@ -1380,18 +1470,16 @@
     }
 
     html +=
-      '<div class="card progress-hero mt-4"><div class="progress-hero-row"><div class="progress-hero-score" id="progress-hero-score"><span class="num">' +
-      (isNum_(data.goalCompletionPct) ? Math.round(data.goalCompletionPct) : "—") +
-      "</span>" +
-      (isNum_(data.goalCompletionPct) ? '<span class="unit">%</span>' : "") +
-      '</div><div class="progress-hero-body"><p class="progress-hero-label">Overall goal completion</p>' +
-      '<div id="progress-hero-bar">' +
-      progressBarHtml_(data.goalCompletionPct, "lg") +
-      "</div></div></div></div>";
+      '<div class="card progress-hero mt-4"><div class="progress-hero-row">' +
+      ringHtml_(data.goalCompletionPct, "progress-hero-ring") +
+      '<div class="progress-hero-body"><p class="progress-hero-label">Overall goal completion</p>' +
+      '<p class="progress-hero-status" id="progress-hero-status">' +
+      completionBadgeHtml_(data.goalCompletionPct) +
+      "</p></div></div></div>";
 
     html += '<div class="stack mt-6">';
     data.kras.forEach(function (kra) {
-      html += '<div class="card progress-kra-card"><div class="row-start">';
+      html += '<div class="card progress-kra-card ' + progressFillClass_(kra.completionPct) + '" id="kra-card-' + kra.id + '"><div class="row-start">';
       html +=
         '<div><p class="progress-kra-title">' + esc(kra.title) + '</p><p class="small muted mt-1">' + kra.weight + "% of goal</p></div>";
       html += '<span id="kra-badge-' + kra.id + '">' + completionBadgeHtml_(kra.completionPct) + "</span>";
@@ -1422,27 +1510,38 @@
         html += '<div class="stack mt-4" style="gap:8px">';
         kra.kpis.forEach(function (kpi) {
           html += '<div class="progress-kpi-row">';
-          html += '<div class="row">';
-          html += '<div><p class="small" style="font-weight:600">' + esc(kpi.title) + "</p>";
-          html +=
-            '<p class="small muted mt-1">Target: ' + esc(kpi.target) + (kpi.uom ? " " + esc(kpi.uom) : "") + "</p></div>";
-          html += '<div class="gap-2">';
+          html += '<div class="progress-kpi-head">';
+          html += '<p class="progress-kpi-title">' + esc(kpi.title) + "</p>";
+          html += '<span id="kpi-badge-' + kpi.id + '">' + completionBadgeHtml_(kpi.completionPct) + "</span>";
+          html += "</div>";
+          html += '<div class="progress-kpi-stat">';
           if (data.canEdit) {
             html +=
-              '<input type="number" style="width:100px" placeholder="Actual" value="' +
+              '<input type="number" class="progress-kpi-input ' +
+              progressFillClass_(kpi.completionPct) +
+              '" id="kpi-input-' +
+              kpi.id +
+              '" placeholder="0" value="' +
               (isNum_(kpi.achievement) ? kpi.achievement : "") +
               '" oninput="updateProgressValue(\'' +
               kra.id +
               "','" +
               kpi.id +
-              '\',this.value)" /><span class="muted small">' +
-              esc(kpi.uom || "") +
+              "',this.value)\" />";
+          } else {
+            html +=
+              '<span class="progress-kpi-actual ' +
+              progressFillClass_(kpi.completionPct) +
+              '">' +
+              (isNum_(kpi.achievement) ? kpi.achievement : "—") +
               "</span>";
-          } else if (isNum_(kpi.achievement)) {
-            html += '<span class="small muted">' + kpi.achievement + " " + esc(kpi.uom || "") + "</span>";
           }
-          html += '<span id="kpi-badge-' + kpi.id + '">' + completionBadgeHtml_(kpi.completionPct) + "</span>";
-          html += "</div></div>";
+          html +=
+            '<span class="progress-kpi-sep">/</span><span class="progress-kpi-target">' +
+            esc(kpi.target) +
+            (kpi.uom ? " " + esc(kpi.uom) : "") +
+            "</span><span class=\"progress-kpi-target-label\">target</span>";
+          html += "</div>";
           html += '<div class="mt-2" id="kpi-bar-' + kpi.id + '">' + progressBarHtml_(kpi.completionPct, "sm") + "</div>";
           html += "</div>";
         });
@@ -1489,13 +1588,9 @@
     if (badgeEl) badgeEl.innerHTML = completionBadgeHtml_(pct);
   }
   function updateProgressHeroUI_(pct) {
-    var scoreEl = document.getElementById("progress-hero-score");
-    if (scoreEl) {
-      scoreEl.innerHTML =
-        '<span class="num">' + (isNum_(pct) ? Math.round(pct) : "—") + "</span>" + (isNum_(pct) ? '<span class="unit">%</span>' : "");
-    }
-    var barEl = document.getElementById("progress-hero-bar");
-    if (barEl) barEl.innerHTML = progressBarHtml_(pct, "lg");
+    updateRingUI_("progress-hero-ring", pct);
+    var statusEl = document.getElementById("progress-hero-status");
+    if (statusEl) statusEl.innerHTML = completionBadgeHtml_(pct);
   }
 
   function updateProgressValue(kraId, kpiId, value) {
@@ -1512,6 +1607,8 @@
         kpi.achievement = num;
         kpi.completionPct = clientKpiCompletionPct_(kpi.target, kpi.achievement);
         updateProgressBarUI_("kpi-bar-" + kpi.id, "kpi-badge-" + kpi.id, kpi.completionPct, "sm");
+        var inputEl = document.getElementById("kpi-input-" + kpi.id);
+        if (inputEl) inputEl.className = "progress-kpi-input " + progressFillClass_(kpi.completionPct);
       }
     } else {
       kra.achievement = num;
@@ -1519,6 +1616,8 @@
 
     kra.completionPct = kra.kpis.length > 0 ? clientWeightedCompletionPct_(kra.kpis) : kra.achievement;
     updateProgressBarUI_("kra-bar-" + kra.id, "kra-badge-" + kra.id, kra.completionPct, "md");
+    var kraCardEl = document.getElementById("kra-card-" + kra.id);
+    if (kraCardEl) kraCardEl.className = "card progress-kra-card " + progressFillClass_(kra.completionPct);
 
     var goalCompletionPct = clientWeightedCompletionPct_(state.progressTracker.kras);
     state.progressTracker.goalCompletionPct = goalCompletionPct;

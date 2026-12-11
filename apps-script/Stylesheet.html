@@ -294,30 +294,90 @@
   .progress-fill.is-gold { background: linear-gradient(to right, var(--gold-300), var(--gold-700)); }
   .progress-fill.is-ok { background: linear-gradient(to right, #8fcba3, var(--status-approved-fg)); }
 
-  .progress-hero { padding: var(--sp-5); }
-  .progress-hero-row { display: flex; align-items: center; gap: var(--sp-5); }
-  .progress-hero-score {
-    display: flex; align-items: baseline; gap: 2px; flex-shrink: 0;
-    font-family: var(--font-heading); color: var(--plum-800); min-width: 64px;
+  /* Hero completion ring -- the detail screen's signature number, same
+     "make the number feel designed" idea as the Development tab's meter. */
+  .ring { position: relative; width: 112px; height: 112px; flex-shrink: 0; }
+  .ring-svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .ring-track { fill: none; stroke: var(--line-soft); stroke-width: 10; }
+  .ring-fill { fill: none; stroke-width: 10; stroke-linecap: round; transition: stroke-dashoffset 0.5s ease, stroke 0.3s ease; }
+  .ring-fill.is-empty { stroke: var(--line); }
+  .ring-fill.is-bad { stroke: #b3261e; }
+  .ring-fill.is-gold { stroke: var(--gold-700); }
+  .ring-fill.is-ok { stroke: var(--status-approved-fg); }
+  .ring-center {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; font-family: var(--font-heading); color: var(--ink);
   }
-  .progress-hero-score .num { font-size: 34px; font-weight: 700; line-height: 1; }
-  .progress-hero-score .unit { font-size: 16px; font-weight: 600; color: var(--ink-muted); font-family: var(--font-body); }
+  .ring-num { font-size: 30px; font-weight: 700; line-height: 1; }
+  .ring-unit { font-size: 13px; font-weight: 600; color: var(--ink-muted); font-family: var(--font-body); }
+
+  .progress-hero { padding: var(--sp-5); }
+  .progress-hero-row { display: flex; align-items: center; gap: var(--sp-6); }
   .progress-hero-body { flex: 1; min-width: 160px; }
   .progress-hero-label {
     font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
     color: var(--ink-muted); margin-bottom: var(--sp-2);
   }
+  .progress-hero-status { margin-top: var(--sp-1); }
 
-  .progress-kra-card { padding: var(--sp-5); }
+  /* Team-list summary tiles -- a shape-of-the-team overview before the list,
+     using full status-tinted backgrounds (not a thin accent stripe) so the
+     counts actually read as "something to look at" rather than a caption. */
+  .progress-summary-row { display: flex; gap: var(--sp-3); flex-wrap: wrap; }
+  .progress-summary-tile {
+    flex: 1; min-width: 110px; border-radius: var(--radius-md); padding: var(--sp-4);
+    border: 1px solid var(--line); background: var(--surface);
+  }
+  .progress-summary-tile.is-ok { background: var(--status-approved-bg); border-color: transparent; }
+  .progress-summary-tile.is-gold { background: var(--gold-100); border-color: transparent; }
+  .progress-summary-tile.is-bad { background: #fce9e9; border-color: transparent; }
+  .progress-summary-tile.is-neutral { background: var(--status-draft-bg); border-color: transparent; }
+  .progress-summary-count { display: block; font-family: var(--font-heading); font-size: 28px; font-weight: 700; color: var(--ink); }
+  .progress-summary-tile.is-ok .progress-summary-count { color: var(--status-approved-fg); }
+  .progress-summary-tile.is-gold .progress-summary-count { color: var(--gold-700); }
+  .progress-summary-tile.is-bad .progress-summary-count { color: #b3261e; }
+  .progress-summary-label {
+    display: block; font-size: 12px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.04em; color: var(--ink-muted); margin-top: 2px;
+  }
+
+  /* KRA cards get a full status-tinted background once there's a completion
+     % to show -- a much stronger at-a-glance signal than a badge alone. */
+  .progress-kra-card { padding: var(--sp-5); transition: background 0.3s ease, border-color 0.3s ease; }
+  .progress-kra-card.is-ok { background: var(--status-approved-bg); border-color: #bfe2c9; }
+  .progress-kra-card.is-gold { background: var(--gold-100); border-color: var(--gold-300); }
+  .progress-kra-card.is-bad { background: #fce9e9; border-color: #f3a9a4; }
   .progress-kra-title { font-family: var(--font-heading); font-size: 16px; font-weight: 600; color: var(--ink); }
 
   .progress-kpi-row {
     padding: var(--sp-3) var(--sp-4);
     border: 1px solid var(--line);
     border-radius: var(--radius-sm);
-    background: var(--canvas);
+    background: var(--surface);
   }
   .progress-kpi-row + .progress-kpi-row { margin-top: var(--sp-2); }
+  .progress-kpi-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); }
+  .progress-kpi-title { font-size: 13px; font-weight: 600; color: var(--ink); }
+
+  /* The actual/target numbers -- previously a tiny muted caption plus a
+     plain input -- are now the most visually prominent thing in the row. */
+  .progress-kpi-stat { display: flex; align-items: baseline; gap: 7px; margin-top: var(--sp-2); flex-wrap: wrap; }
+  .progress-kpi-actual, .progress-kpi-input {
+    font-family: var(--font-heading); font-size: 24px; font-weight: 700; color: var(--ink); line-height: 1;
+  }
+  .progress-kpi-input {
+    width: 84px; border: none; border-bottom: 2px solid var(--line); border-radius: 0;
+    padding: 0 0 2px; background: transparent;
+  }
+  .progress-kpi-input:focus { border-bottom-color: var(--plum-700); box-shadow: none; }
+  .progress-kpi-actual.is-bad, .progress-kpi-input.is-bad { color: #b3261e; }
+  .progress-kpi-actual.is-gold, .progress-kpi-input.is-gold { color: var(--gold-700); }
+  .progress-kpi-actual.is-ok, .progress-kpi-input.is-ok { color: var(--status-approved-fg); }
+  .progress-kpi-sep { font-size: 18px; color: var(--ink-faint); font-weight: 600; }
+  .progress-kpi-target { font-size: 16px; color: var(--ink-muted); font-weight: 700; font-family: var(--font-heading); }
+  .progress-kpi-target-label {
+    font-size: 11px; color: var(--ink-faint); font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em;
+  }
 
   .progress-team-info { min-width: 140px; }
   .progress-team-bar { display: flex; align-items: center; gap: var(--sp-3); flex: 1; max-width: 220px; min-width: 120px; }
@@ -337,6 +397,8 @@
     .row, .row-start { flex-direction: column; align-items: stretch; }
     .row > *:last-child, .row-start > *:last-child { align-self: flex-start; }
     .progress-hero-row { flex-wrap: wrap; }
+    .ring { width: 92px; height: 92px; }
+    .ring-num { font-size: 24px; }
     .progress-team-bar { max-width: none; width: 100%; }
   }
 
