@@ -274,6 +274,59 @@
   .comp-level-name { font-weight: 700; color: var(--ink); margin-top: var(--sp-3); font-size: 13px; }
 
   /* ==========================================================================
+     Progress bars -- Progress Tracker's visual language. An empty track means
+     nothing's been entered yet; once there's a completion % the fill shifts
+     through the same red/gold/green semantics as the status badges, so a bar
+     and its badge never disagree about where a KRA/KPI/goal stands.
+     ========================================================================== */
+  .progress-track {
+    height: 8px;
+    background: var(--line-soft);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .progress-track-sm { height: 6px; }
+  .progress-track-md { height: 9px; }
+  .progress-track-lg { height: 14px; }
+  .progress-fill { height: 100%; border-radius: 999px; transition: width 0.4s ease; }
+  .progress-fill.is-empty { width: 0% !important; background: var(--line); }
+  .progress-fill.is-bad { background: linear-gradient(to right, #f3a9a4, #b3261e); }
+  .progress-fill.is-gold { background: linear-gradient(to right, var(--gold-300), var(--gold-700)); }
+  .progress-fill.is-ok { background: linear-gradient(to right, #8fcba3, var(--status-approved-fg)); }
+
+  .progress-hero { padding: var(--sp-5); }
+  .progress-hero-row { display: flex; align-items: center; gap: var(--sp-5); }
+  .progress-hero-score {
+    display: flex; align-items: baseline; gap: 2px; flex-shrink: 0;
+    font-family: var(--font-heading); color: var(--plum-800); min-width: 64px;
+  }
+  .progress-hero-score .num { font-size: 34px; font-weight: 700; line-height: 1; }
+  .progress-hero-score .unit { font-size: 16px; font-weight: 600; color: var(--ink-muted); font-family: var(--font-body); }
+  .progress-hero-body { flex: 1; min-width: 160px; }
+  .progress-hero-label {
+    font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+    color: var(--ink-muted); margin-bottom: var(--sp-2);
+  }
+
+  .progress-kra-card { padding: var(--sp-5); }
+  .progress-kra-title { font-family: var(--font-heading); font-size: 16px; font-weight: 600; color: var(--ink); }
+
+  .progress-kpi-row {
+    padding: var(--sp-3) var(--sp-4);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--canvas);
+  }
+  .progress-kpi-row + .progress-kpi-row { margin-top: var(--sp-2); }
+
+  .progress-team-info { min-width: 140px; }
+  .progress-team-bar { display: flex; align-items: center; gap: var(--sp-3); flex: 1; max-width: 220px; min-width: 120px; }
+  .progress-team-bar .progress-track { flex: 1; }
+  .progress-team-pct {
+    font-weight: 700; color: var(--ink-muted); min-width: 34px; text-align: right; font-variant-numeric: tabular-nums;
+  }
+
+  /* ==========================================================================
      Responsive
      ========================================================================== */
   @media (max-width: 640px) {
@@ -283,6 +336,8 @@
     .comp-score .num { font-size: 22px; }
     .row, .row-start { flex-direction: column; align-items: stretch; }
     .row > *:last-child, .row-start > *:last-child { align-self: flex-start; }
+    .progress-hero-row { flex-wrap: wrap; }
+    .progress-team-bar { max-width: none; width: 100%; }
   }
 
   @media (prefers-reduced-motion: reduce) {

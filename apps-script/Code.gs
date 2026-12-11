@@ -447,12 +447,14 @@ function getProgressTrackerTeam(userId) {
   return relevant
     .map(function (u) {
       var goal = goalsByEmployee[u.id];
+      var available = !!goal && goal.status === "APPROVED";
       return {
         employeeId: u.id,
         employeeName: u.name,
         designationName: u.designationName,
         goalStatus: goal ? goal.status : "DRAFT",
-        available: !!goal && goal.status === "APPROVED",
+        available: available,
+        goalCompletionPct: available ? getProgressTrackerData_(u.id).goalCompletionPct : null,
       };
     })
     .sort(function (a, b) {
