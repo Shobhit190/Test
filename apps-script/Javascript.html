@@ -1030,19 +1030,33 @@
       (data.isHrAdmin ? "All submitted goals org-wide." : "Goals submitted by your direct reports.") +
       "</p>";
 
+    var approvedCount = data.decided.filter(function (g) {
+      return g.status === "APPROVED";
+    }).length;
+    var returnedCount = data.decided.filter(function (g) {
+      return g.status === "RETURNED";
+    }).length;
+    html += '<div class="stat-tile-row mt-4">';
+    html += statTileHtml_(data.pending.length, "Pending Review", "is-info");
+    html += statTileHtml_(approvedCount, "Approved", "is-ok");
+    html += statTileHtml_(returnedCount, "Revision Required", "is-warn");
+    html += "</div>";
+
     html += '<div class="stack mt-6">';
     if (data.pending.length === 0) {
       html += '<p class="card muted" style="text-align:center;">Nothing waiting on your review.</p>';
     }
     data.pending.forEach(function (g) {
       html +=
-        '<div class="card row" style="cursor:pointer" onclick="openApproval(\'' +
+        '<div class="card team-member-card row" style="cursor:pointer" onclick="openApproval(\'' +
         g.id +
-        '\')"><div><p style="font-weight:500">' +
+        '\')"><div class="team-member-info"><div class="team-member-avatar">' +
+        esc(initials_(g.employeeName)) +
+        "</div><div><p style=\"font-weight:500\">" +
         esc(g.employeeName) +
         '</p><p class="small muted">' +
         esc(g.designationName || "—") +
-        "</p></div><span class=\"small muted\">Submitted " +
+        "</p></div></div><span class=\"small muted\">Submitted " +
         (g.submittedAt ? new Date(g.submittedAt).toLocaleDateString() : "") +
         "</span></div>";
     });
@@ -1052,11 +1066,13 @@
       html += '<div class="mt-8"><h3>Recently decided</h3><div class="stack mt-2">';
       data.decided.forEach(function (g) {
         html +=
-          '<div class="card row" style="cursor:pointer;padding:10px 16px" onclick="openApproval(\'' +
+          '<div class="card team-member-card row" style="cursor:pointer;padding:10px 16px" onclick="openApproval(\'' +
           g.id +
-          "')\"><span>" +
+          '\')"><div class="team-member-info"><div class="team-member-avatar">' +
+          esc(initials_(g.employeeName)) +
+          "</div><span>" +
           esc(g.employeeName) +
-          "</span>" +
+          "</span></div>" +
           statusBadge(g.status) +
           "</div>";
       });
@@ -1080,13 +1096,8 @@
     var html = navHtml();
     var weightSum = goal.kras.reduce(function (s, k) { return s + k.weight; }, 0);
 
-    html += "<h1>" + esc(goal.employeeName) + "&rsquo;s Goal</h1>";
-    html +=
-      '<p class="small muted">' +
-      esc(goal.employeeDesignationName || "No designation") +
-      " &middot; Status: " +
-      goal.status +
-      "</p>";
+    html += '<div class="row"><h1>' + esc(goal.employeeName) + "&rsquo;s Goal</h1>" + statusBadge(goal.status) + "</div>";
+    html += '<p class="small muted mt-1">' + esc(goal.employeeDesignationName || "No designation") + "</p>";
 
     html += '<div class="mt-6"><div class="row"><h2>KRAs &amp; KPIs</h2>';
     html += '<span class="small muted">Total weightage: ' + weightSum + "%</span></div>";
