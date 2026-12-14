@@ -207,14 +207,36 @@
     runRpc("getDashboard", state.user.id).then(renderDashboard).catch(showFatal);
   }
 
-  function profileRow_(label, value) {
+  // First + last initials for an avatar circle; falls back gracefully for a
+  // single-word name. Seed data sometimes appends "(Employee)"/"(Manager)"
+  // as a trailing word, which this ignores naturally since it only looks at
+  // the first two words.
+  function initials_(name) {
+    var parts = String(name || "")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+    if (parts.length === 0) return "?";
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return (parts[0][0] + parts[1][0]).toUpperCase();
+  }
+
+  function profileFieldHtml_(label, value) {
     return (
-      '<div class="row"><span class="small muted">' +
+      '<div><span class="profile-field-label">' +
       esc(label) +
-      '</span><span class="small" style="font-weight:500">' +
+      '</span><span class="profile-field-value">' +
       esc(value || "—") +
       "</span></div>"
     );
+  }
+
+  function goalStatusCounts_(teamGoals) {
+    var counts = { DRAFT: 0, SUBMITTED: 0, APPROVED: 0, RETURNED: 0 };
+    teamGoals.forEach(function (g) {
+      if (counts.hasOwnProperty(g.status)) counts[g.status]++;
+    });
+    return counts;
   }
 
   function renderDashboard(data) {
@@ -223,38 +245,52 @@
     var html = navHtml();
     html += "<h1>Employee Dashboard</h1>";
 
-    html += '<div class="card mt-4"><h3>My Details</h3><div class="stack" style="gap:6px">';
-    html += profileRow_("Employee Code", p.employeeCode);
-    html += profileRow_("Brand", p.brand);
-    html += profileRow_("Entity", p.entity);
-    html += profileRow_("Designation", p.designationName);
-    html += profileRow_("Reporting Manager", p.managerName);
-    html += profileRow_("Goal Cycle", p.goalCycle);
+    html += '<div class="card profile-card mt-4"><div class="profile-header">';
+    html += '<div class="profile-avatar">' + esc(initials_(p.name)) + "</div>";
+    html += "<div><p class=\"profile-name\">" + esc(p.name) + '</p><p class="small muted mt-1">' + esc(p.designationName || "—") + "</p></div>";
+    html += "</div>";
+    html += '<div class="profile-grid">';
+    html += profileFieldHtml_("Employee Code", p.employeeCode);
+    html += profileFieldHtml_("Brand", p.brand);
+    html += profileFieldHtml_("Entity", p.entity);
+    html += profileFieldHtml_("Reporting Manager", p.managerName);
+    html += profileFieldHtml_("Goal Cycle", p.goalCycle);
     html += "</div></div>";
 
-    html += '<div class="card mt-6"><div class="row">';
-    html += "<div><p><strong>My Goals</strong></p>";
+    html += '<div class="card goal-summary-card row mt-6">';
+    html += '<div class="team-member-info"><div class="goal-summary-icon">G</div><div>';
+    html += "<p style=\"font-weight:600\">My Goals</p>";
     html +=
       '<p class="small muted mt-1">' +
       myGoal.kras.length +
       (myGoal.kras.length === 1 ? " KRA" : " KRAs") +
-      "</p></div>";
+      "</p></div></div>";
     html +=
       '<div class="gap-3">' +
       statusBadge(myGoal.status) +
       '<span class="link" onclick="goGoal()">Open &rarr;</span></div>';
-    html += "</div></div>";
+    html += "</div>";
 
     if (data.isManagerOrHr) {
       html += '<div class="mt-8"><div class="row">';
       html += "<h2>" + (data.isHrAdmin ? "Org-wide rollup" : "My team") + "</h2></div>";
+
+      if (data.teamGoals.length > 0) {
+        var counts = goalStatusCounts_(data.teamGoals);
+        html += '<div class="stat-tile-row mt-4">';
+        html += statTileHtml_(counts.DRAFT, "Draft", "is-neutral");
+        html += statTileHtml_(counts.SUBMITTED, "Submitted", "is-info");
+        html += statTileHtml_(counts.APPROVED, "Approved", "is-ok");
+        html += statTileHtml_(counts.RETURNED, "Revision Required", "is-warn");
+        html += "</div>";
+      }
 
       if (data.teamGoals.length === 0) {
         html += '<div class="stack mt-3"><p class="card muted" style="text-align:center;">No goals yet this cycle.</p></div>';
       } else if (data.isHrAdmin) {
         // Org-wide rollup has no single manager to be "direct" relative to,
         // so it stays a flat list.
-        html += '<div class="stack mt-3">';
+        html += '<div class="stack mt-4">';
         data.teamGoals.forEach(function (g) {
           html += teamMemberCardHtml_(g);
         });
@@ -289,14 +325,15 @@
   function teamMemberCardHtml_(g) {
     var clickable = g.status !== "DRAFT";
     return (
-      '<div class="card row"' +
+      '<div class="card team-member-card row"' +
       (clickable ? ' style="cursor:pointer" onclick="openApproval(\'' + g.id + '\')"' : ' style="opacity:0.7"') +
-      ">" +
-      '<div><p style="font-weight:500">' +
+      '><div class="team-member-info"><div class="team-member-avatar">' +
+      esc(initials_(g.employeeName)) +
+      "</div><div><p style=\"font-weight:500\">" +
       esc(g.employeeName) +
       '</p><p class="small muted">' +
       esc(g.designationName || "—") +
-      "</p></div>" +
+      "</p></div></div>" +
       statusBadge(g.status) +
       "</div>"
     );
@@ -1306,13 +1343,13 @@
     return counts;
   }
 
-  function progressSummaryTileHtml_(count, label, cls) {
+  function statTileHtml_(count, label, cls) {
     return (
-      '<div class="progress-summary-tile ' +
+      '<div class="stat-tile ' +
       cls +
-      '"><span class="progress-summary-count">' +
+      '"><span class="stat-tile-count">' +
       count +
-      '</span><span class="progress-summary-label">' +
+      '</span><span class="stat-tile-label">' +
       esc(label) +
       "</span></div>"
     );
@@ -1330,11 +1367,12 @@
 
     if (data.length > 0) {
       var counts = progressSummaryCounts_(data);
-      html += '<div class="progress-summary-row mt-4">';
-      html += progressSummaryTileHtml_(counts.completed, "Completed", "is-ok");
-      html += progressSummaryTileHtml_(counts.onTrack, "On Track", "is-gold");
-      html += progressSummaryTileHtml_(counts.behind, "Behind", "is-bad");
-      html += progressSummaryTileHtml_(counts.notStarted, "Not Started", "is-neutral");
+      // Same color swap as progressFillClass_: Completed reads gold, On Track reads green.
+      html += '<div class="stat-tile-row mt-4">';
+      html += statTileHtml_(counts.completed, "Completed", "is-gold");
+      html += statTileHtml_(counts.onTrack, "On Track", "is-ok");
+      html += statTileHtml_(counts.behind, "Behind", "is-bad");
+      html += statTileHtml_(counts.notStarted, "Not Started", "is-neutral");
       html += "</div>";
     }
 
