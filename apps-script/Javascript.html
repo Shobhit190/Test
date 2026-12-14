@@ -1378,7 +1378,10 @@
   // about where something stands.
   function progressFillClass_(pct) {
     if (!isNum_(pct)) return "is-empty";
-    return pct >= 100 ? "is-ok" : pct >= 50 ? "is-gold" : "is-bad";
+    // Completed (100%+) reads gold, On Track (50-99%) reads green -- Behind
+    // stays red. Every bar/badge/ring/card on this screen derives its color
+    // from this one function, so this is the only place that needs to know it.
+    return pct >= 100 ? "is-gold" : pct >= 50 ? "is-ok" : "is-bad";
   }
   function completionStatusLabel_(pct) {
     if (!isNum_(pct)) return "Not started";
